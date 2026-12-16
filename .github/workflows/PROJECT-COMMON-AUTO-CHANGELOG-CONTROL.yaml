@@ -27,7 +27,8 @@
 name: AUTO UPDATE PROJECT CHANGELOG
 
 on:
-  pull_request_target:
+  # Not pull_request_target: blocked by default on public repositories (startup_failure).
+  pull_request:
     types: [opened]
     branches: ["deploy"]
 
@@ -38,6 +39,8 @@ permissions:
 jobs:
   # Job 1: CodeRabbit Summary 감지 및 파싱
   detect-and-parse:
+    # Fork pull requests get no secrets and a read-only token: skip the chain
+    if: github.event.pull_request.head.repo.full_name == github.repository
     name: CodeRabbit Summary 감지 및 파싱
     runs-on: ubuntu-latest
     outputs:
