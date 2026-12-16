@@ -6,7 +6,7 @@ plugins {
 
 allprojects {
     group = 'me.suhsaechan'
-    version = '2.5.119'
+    version = '2.5.120'
     
     repositories {
         mavenCentral()
