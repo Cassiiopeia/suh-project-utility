@@ -1,0 +1,107 @@
+{
+  "templateVersion": "4.208.4",
+  "installedAt": "2026-12-25 08:12:20",
+  "files": {
+    "PROJECT-COMMON-CLOSE-ISSUES-ON-RELEASE.yaml": {
+      "installed": "sha256:2304a9b1a59f32ba1f1f7889dd854afae69d41880cfa36d9f60b87348add7a6e",
+      "rendered": "sha256:2304a9b1a59f32ba1f1f7889dd854afae69d41880cfa36d9f60b87348add7a6e"
+    },
+    "PROJECT-COMMON-QA-ISSUE-CREATION-BOT.yaml": {
+      "installed": "sha256:f165bce2b34810e902f1d0228bffd3eeee8b6f7da99c5a24e7bdbe6a1d0e639d",
+      "rendered": "sha256:f165bce2b34810e902f1d0228bffd3eeee8b6f7da99c5a24e7bdbe6a1d0e639d"
+    },
+    "PROJECT-COMMON-README-VERSION-UPDATE.yaml": {
+      "installed": "sha256:ba74a662465a6fe8ad175f36b0542e63701196d17fd993598f25ac47f0bb79d7",
+      "rendered": "sha256:ba74a662465a6fe8ad175f36b0542e63701196d17fd993598f25ac47f0bb79d7"
+    },
+    "PROJECT-COMMON-RELEASE-CHANGELOG.yaml": {
+      "installed": "sha256:a8a613159714ad817fe3d33c30f9705d0b8575f5d4787493aafb13c9a6cef3b0",
+      "rendered": "sha256:a8a613159714ad817fe3d33c30f9705d0b8575f5d4787493aafb13c9a6cef3b0"
+    },
+    "PROJECT-COMMON-SUH-ISSUE-HELPER.yaml": {
+      "installed": "sha256:8076b53931977be6bbc6a05f8e6eb417f2add0b07f4c13a1445324efa85fb077",
+      "rendered": "sha256:8076b53931977be6bbc6a05f8e6eb417f2add0b07f4c13a1445324efa85fb077"
+    },
+    "PROJECT-COMMON-SYNC-ISSUE-LABELS.yaml": {
+      "installed": "sha256:13dc1903729e869d810fddf6a6f1666045b75ac21f67b4438b8df64e522a7380",
+      "rendered": "sha256:13dc1903729e869d810fddf6a6f1666045b75ac21f67b4438b8df64e522a7380"
+    },
+    "PROJECT-COMMON-VERSION-CONTROL.yaml": {
+      "installed": "sha256:101db43bb6a8380c25857f1cb1db8c2f8bf7dc5dd8e41a5f1c8eb7dcf7f7dd2f",
+      "rendered": "sha256:101db43bb6a8380c25857f1cb1db8c2f8bf7dc5dd8e41a5f1c8eb7dcf7f7dd2f"
+    },
+    "PROJECT-COMMON-AI-PR-SUMMARY.yaml": {
+      "installed": "sha256:74af4c7060e9357735008c07e6bee61c77f9f28c61a382a8573ad06aa0ea8e2a",
+      "rendered": "sha256:74af4c7060e9357735008c07e6bee61c77f9f28c61a382a8573ad06aa0ea8e2a"
+    },
+    "PROJECT-COMMON-PROJECTS-SYNC-MANAGER.yaml": {
+      "installed": "sha256:8165741e6248df23ebacce5119797f968ce525361f7287c5294c13c842ef9ce7",
+      "rendered": "sha256:8165741e6248df23ebacce5119797f968ce525361f7287c5294c13c842ef9ce7"
+    },
+    "PROJECT-COMMON-SECRET-FILE-UPLOAD.yaml": {
+      "installed": "sha256:aa15c3b4ff1fef601974e825364cfdd47751d4c15a922865e548cdf4f455ebd9",
+      "rendered": "sha256:aa15c3b4ff1fef601974e825364cfdd47751d4c15a922865e548cdf4f455ebd9"
+    }
+  },
+  "templates": {
+    ".github/ISSUE_TEMPLATE/bug_report.md": "8e5e6425d04df3dd",
+    ".github/ISSUE_TEMPLATE/config.yml": "1f41e5c383275df7",
+    ".github/ISSUE_TEMPLATE/design_request.md": "763c29f4a5f312bc",
+    ".github/ISSUE_TEMPLATE/feature_request.md": "9eee1605772ed878",
+    ".github/ISSUE_TEMPLATE/qa_request.md": "994c2560d48ad7ac",
+    ".github/DISCUSSION_TEMPLATE/announcements.yaml": "7fe6bdf3b24a4b2e",
+    ".github/DISCUSSION_TEMPLATE/documents.yaml": "75fbdc75a0d6bd32",
+    ".github/PULL_REQUEST_TEMPLATE.md": "7d6be9f998989e68",
+    ".github/config/issue-labels.yml": "f2d35c5148647d13",
+    ".github/scripts/android_smoke.py": "a7ff40af0ff79c80",
+    ".github/scripts/apply_build_profile.py": "7aab72b5136e6af0",
+    ".github/scripts/asc_client.py": "aca7c81875c533a6",
+    ".github/scripts/build_number.py": "6d0468a8c9bbd06a",
+    ".github/scripts/changelog_manager.py": "d2d5207c0627e034",
+    ".github/scripts/changelog_notice.py": "abea7f45204a2561",
+    ".github/scripts/changelog_providers/commit.py": "f58ef1a5a9f17a7e",
+    ".github/scripts/changelog_providers/copilot.py": "087d993959314259",
+    ".github/scripts/changelog_providers/ladder.py": "1ae575756ad9934b",
+    ".github/scripts/changelog_providers/openai_compatible.py": "62787c14f60f0102",
+    ".github/scripts/changelog_providers/_common.py": "b11a3adb38e264cc",
+    ".github/scripts/close_issues_on_release.py": "4304b02ca0acfe9f",
+    ".github/scripts/dispatch_downstream.py": "a669d56d34f1c5c6",
+    ".github/scripts/expo_app.py": "63d2fed1cf564ed5",
+    ".github/scripts/firebase_config_files.py": "420041f7e80fee44",
+    ".github/scripts/github_api.py": "b88d5b3b347b1c08",
+    ".github/scripts/github_output.py": "5d03383bac28c617",
+    ".github/scripts/i18n/comment_runtime.cjs": "95c8899fba9577a8",
+    ".github/scripts/i18n/contracts.py": "3d82423785aa54ed",
+    ".github/scripts/i18n/en.json": "db65fad3f06c4082",
+    ".github/scripts/i18n/ko.json": "415a2bf1b6fc51d1",
+    ".github/scripts/i18n/messages.py": "c43a35bb4ec2a31c",
+    ".github/scripts/i18n/__init__.py": "e3b0c44298fc1c14",
+    ".github/scripts/ios_release.py": "3d2376015ee3d88d",
+    ".github/scripts/ios_release_rules.py": "18fbdcdefd229d00",
+    ".github/scripts/ios_runner_help.py": "4eac0ef779513cbf",
+    ".github/scripts/ios_screenshots.py": "54cdd19a07c561da",
+    ".github/scripts/issue_assignment.cjs": "2b23d28b3331310a",
+    ".github/scripts/issue_helper.py": "d9ccd72004037076",
+    ".github/scripts/play_review_gate.py": "d39b31101e05537b",
+    ".github/scripts/pr_summary_comment.py": "65f5cf8424a632bf",
+    ".github/scripts/qa_bot_messages.py": "a8ad5638fa95311b",
+    ".github/scripts/select_xcode.py": "f06faa25e0ebc4bc",
+    ".github/scripts/store_build_guard.py": "b09a3e67732a18f6",
+    ".github/scripts/store_deploy_config.py": "e6e1028497c39c34",
+    ".github/scripts/store_deploy_switchboard.py": "6395845698335538",
+    ".github/scripts/store_notes.py": "00e0b172f7bd9d41",
+    ".github/scripts/store_review.py": "20b81351b52595c8",
+    ".github/scripts/test_build_notes.py": "e48ee1b7156e4f4e",
+    ".github/scripts/toolchain_versions.py": "4f4a7412ce59c380",
+    ".github/scripts/truncate_release_notes.py": "5ffdf7ea662945d5",
+    ".github/scripts/truncate_release_notes.sh": "3b7d276099cd9620",
+    ".github/scripts/version_manager.py": "a48f0387b2cca62b",
+    ".github/scripts/version_manager.sh": "0b7669cd0b3f9ee7",
+    ".github/config/breaking-changes.json": "a5becdc35ba872f5",
+    ".github/config/build-profile.json.example": "978acf6fc604e028",
+    ".github/config/project-types.json": "316b685f4c4989aa",
+    ".github/config/store-deploy.json.example": "600d9373e0100110",
+    ".github/config/wizard-prompts.yml": "713e1a7fca9526a6",
+    ".github/scripts/ios_fastlane/Fastfile.ios.template": "577f0bcf4e55ce1a"
+  }
+}

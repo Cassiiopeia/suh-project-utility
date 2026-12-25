@@ -36,13 +36,15 @@
 
 version: "2.5.121"
 version_code: 188 # app build number
-project_type: "spring" # spring, flutter, react, react-native, react-native-expo, node, python, basic
+project_types: ["spring"]   # array of types, first entry is primary, safe to edit by hand
 metadata:
   last_updated: "2026-12-25 07:43:09"
   last_updated_by: "Cassiiopeia"
   # 릴리스 PR은 main(head) -> deploy(base) 구조다. 실제 서버 배포는 main push로 돈다
   default_branch: "deploy"
-  deploy_branch: "main"
+  development_branch: "main"
+  deploy_branch: "main"   # development_branch 의 구 이름 — 구버전 스킬용으로 같은 값 유지
+  release_branch: "deploy"   # branch that deploys; equal to default_branch = development branch flow
   integrated_from: "SUH-DEVOPS-TEMPLATE"
   integration_date: "2026-01-25"
   template:
@@ -51,4 +53,6 @@ metadata:
     integrated_date: "2026-01-25"
     last_update_date: "2026-01-25"
     options:
+      semver_auto: false
+      deploy_trigger_branch: "deploy"   # branch whose push runs the deploy workflows (missing = the default branch)
       synology: true
