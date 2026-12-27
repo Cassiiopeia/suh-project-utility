@@ -16,9 +16,10 @@
 #   1. Gradle 빌드 + Docker 이미지 빌드 & DockerHub Push
 #   2. SSH 로 Synology 접속 → active 컨테이너 색(blue/green) 판별
 #   3. 반대 색으로 새 컨테이너 기동 (Traefik 라벨 + selenium-chrome-network 추가 연결)
-#   4. 헬스체크 — Traefik 통한 GET / 호출, HTTP 200/301/302/308 응답 시 통과
-#      실패 시 new 컨테이너 유지 (수동 디버깅) + old 그대로 → 자동 롤백 효과
-#   5. 10초 in-flight 처리 후 old 컨테이너 자동 제거
+#   4. Docker 상태 검사가 healthy 가 된 뒤에만 Traefik 이 새 컨테이너로 요청을 보냄 (#285)
+#      실패 시 new 컨테이너 유지 (수동 디버깅, 요청은 안 감) + old 그대로 → 자동 롤백 효과
+#   5. old 를 unhealthy 로 만들어 새 요청을 끊고, 처리 중 요청을 기다린 뒤 제거
+#   6. 배포하는 동안 도메인을 계속 호출해 실패 횟수를 로그에 남김
 #
 # 📊 리소스 네이밍 규칙:
 #   - 컨테이너: {PROJECT_NAME}-blue / {PROJECT_NAME}-green
@@ -70,16 +71,17 @@ env:
 
   # Health Check 설정 (프로젝트별 수정 필요)
   # - HEALTH_CHECK_PATH: GET 호출할 path (/actuator/health — 실제 App UP 상태 검증)
-  # - HEALTH_CHECK_ACCEPT_CODES: 통과로 인정할 HTTP 응답 코드 (| 구분, actuator는 200(UP)만 인정)
   # - HEALTH_CHECK_MAX_RETRIES: 최대 시도 횟수
   # - HEALTH_CHECK_INTERVAL: 시도 간격 (초)
   HEALTH_CHECK_PATH: '/actuator/health'
-  HEALTH_CHECK_ACCEPT_CODES: '200'
   HEALTH_CHECK_MAX_RETRIES: '36'
   HEALTH_CHECK_INTERVAL: '5'
 
   # In-flight 처리 대기 시간 (초) — old 컨테이너 제거 전 기존 요청 처리 여유
   IN_FLIGHT_WAIT: '10'
+
+  # old 가 unhealthy 로 판정돼 Traefik 대상에서 빠지는 시간 (상태 검사 5초 x 5회 + 여유)
+  DRAIN_WAIT: '35'
 
 # ===================================================================
 # 트리거 정책 (Phase B 진입 — 2026-05-22)
@@ -93,6 +95,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+
+# 배포가 겹치면 blue/green 판별이 어긋남 > 취소하지 않고 대기
+concurrency:
+  group: suh-project-utility-bluegreen
+  cancel-in-progress: false
 
 # ===================================================================
 # Jobs
@@ -208,6 +215,18 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # 배포하는 동안 실제 도메인을 1초마다 호출 (끝난 뒤 실패 횟수를 확인)
+      - name: 배포 중 응답 기록 시작
+        run: |
+          cat > "${RUNNER_TEMP}/probe.sh" << 'EOF'
+          while [ ! -f "${RUNNER_TEMP}/probe.stop" ]; do
+            CODE=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "https://${PRODUCTION_DOMAIN}${HEALTH_CHECK_PATH}" || true)
+            echo "$(date '+%H:%M:%S') ${CODE:-000}" >> "${RUNNER_TEMP}/probe.log"
+            sleep 1
+          done
+          EOF
+          nohup bash "${RUNNER_TEMP}/probe.sh" > /dev/null 2>&1 &
+
       - name: Blue-Green 무중단 배포
         uses: appleboy/ssh-action@v1.0.3
         env:
@@ -221,10 +240,10 @@ jobs:
           VOLUME_MOUNTS: ${{ env.VOLUME_MOUNTS }}
           EXTRA_NETWORKS: ${{ env.EXTRA_NETWORKS }}
           HEALTH_CHECK_PATH: ${{ env.HEALTH_CHECK_PATH }}
-          HEALTH_CHECK_ACCEPT_CODES: ${{ env.HEALTH_CHECK_ACCEPT_CODES }}
           HEALTH_CHECK_MAX_RETRIES: ${{ env.HEALTH_CHECK_MAX_RETRIES }}
           HEALTH_CHECK_INTERVAL: ${{ env.HEALTH_CHECK_INTERVAL }}
           IN_FLIGHT_WAIT: ${{ env.IN_FLIGHT_WAIT }}
+          DRAIN_WAIT: ${{ env.DRAIN_WAIT }}
           REF_NAME: ${{ github.ref_name }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           SERVER_PASSWORD: ${{ secrets.SERVER_PASSWORD }}
@@ -234,7 +253,7 @@ jobs:
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ env.SSH_PORT }}
           command_timeout: 15m
-          envs: PROJECT_NAME,PRODUCTION_DOMAIN,IMAGE_NAME,INTERNAL_PORT,TRAEFIK_NETWORK,TRAEFIK_ENTRYPOINT,TRAEFIK_INTERNAL_PORT,VOLUME_MOUNTS,EXTRA_NETWORKS,HEALTH_CHECK_PATH,HEALTH_CHECK_ACCEPT_CODES,HEALTH_CHECK_MAX_RETRIES,HEALTH_CHECK_INTERVAL,IN_FLIGHT_WAIT,REF_NAME,DOCKERHUB_USERNAME,SERVER_PASSWORD
+          envs: PROJECT_NAME,PRODUCTION_DOMAIN,IMAGE_NAME,INTERNAL_PORT,TRAEFIK_NETWORK,TRAEFIK_ENTRYPOINT,TRAEFIK_INTERNAL_PORT,VOLUME_MOUNTS,EXTRA_NETWORKS,HEALTH_CHECK_PATH,HEALTH_CHECK_MAX_RETRIES,HEALTH_CHECK_INTERVAL,IN_FLIGHT_WAIT,DRAIN_WAIT,REF_NAME,DOCKERHUB_USERNAME,SERVER_PASSWORD
           script: |
             set -e
 
@@ -260,12 +279,25 @@ jobs:
             echo $PW | sudo -S docker pull "${IMAGE}"
 
             # ============================================================
-            # 2. 현재 active 컨테이너 색 판별 (Traefik 라벨 부착 여부 기준)
+            # 2. 현재 active 컨테이너 색 판별 (실행 중 + 상태 검사 통과 또는 상태 검사 없음)
+            #    지난 배포에서 실패해 남겨 둔 컨테이너(starting·unhealthy)는 active 로 보지 않음
             # ============================================================
-            ACTIVE=$(echo $PW | sudo -S docker ps \
-              --filter "label=traefik.http.routers.${ROUTER_NAME}.rule" \
-              --filter "name=${PROJECT_NAME}-" \
-              --format "{{.Names}}" | head -1 || echo "")
+            ACTIVE=""
+            for SLOT in blue green; do
+              STATE=$(echo $PW | sudo -S docker inspect \
+                --format '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+                "${PROJECT_NAME}-${SLOT}" 2>/dev/null || echo "none")
+              echo "🔎 ${PROJECT_NAME}-${SLOT}: ${STATE}"
+              case "$STATE" in
+                running/healthy|running/|running/none)
+                  if [ -n "$ACTIVE" ]; then
+                    echo "❌ 두 컨테이너가 모두 서비스 중 — 아무것도 바꾸지 않고 중단. NAS 에서 확인 필요"
+                    exit 1
+                  fi
+                  ACTIVE="${PROJECT_NAME}-${SLOT}"
+                  ;;
+              esac
+            done
 
             if [ "$ACTIVE" = "${PROJECT_NAME}-blue" ]; then
               NEW_COLOR="green"
@@ -304,12 +336,23 @@ jobs:
 
             # ============================================================
             # 5. 새 컨테이너 기동 (Traefik 라벨 포함)
+            #    Traefik 은 상태 검사가 healthy 인 컨테이너로만 요청을 보냄 (#285)
+            #    - 처음 준비될 때까지는 전체 health(DB 포함), 그 뒤에는 포트 응답만 봄
+            #      (DB 지연으로 하나뿐인 서버가 대상에서 빠지지 않게)
+            #    - DRAIN_MARKER 파일이 생기면 unhealthy > 새 요청이 끊김
             # ============================================================
+            DRAIN_MARKER="/tmp/.deploy-drain"
+            READY_MARKER="/tmp/.deploy-ready"
+            HEALTH_CMD="[ -f ${DRAIN_MARKER} ] && exit 1; [ -f ${READY_MARKER} ] && exec nc -z 127.0.0.1 ${INTERNAL_PORT}; curl -fsS -m 4 -o /dev/null http://localhost:${INTERNAL_PORT}${HEALTH_CHECK_PATH} && touch ${READY_MARKER}"
             echo "🐳 새 컨테이너 기동: ${NEW_NAME}"
             echo $PW | sudo -S docker run -d \
               --name "${NEW_NAME}" \
               --network "${TRAEFIK_NETWORK}" \
-              --no-healthcheck \
+              --health-cmd "${HEALTH_CMD}" \
+              --health-interval 5s \
+              --health-timeout 5s \
+              --health-retries 5 \
+              --health-start-period 180s \
               --label "traefik.enable=true" \
               --label "traefik.http.routers.${ROUTER_NAME}.rule=Host(\`${PRODUCTION_DOMAIN}\`)" \
               --label "traefik.http.routers.${ROUTER_NAME}.entrypoints=${TRAEFIK_ENTRYPOINT}" \
@@ -336,18 +379,15 @@ jobs:
             echo $PW | sudo -S docker inspect "${NEW_NAME}" --format '{{range $k, $v := .Config.Labels}}  {{$k}} = {{$v}}{{"\n"}}{{end}}' | grep traefik || true
 
             # ============================================================
-            # 7. 헬스체크 — NEW 컨테이너 직접 검증 (502 방지 핵심)
+            # 7. 헬스체크 — NEW 컨테이너의 Docker 상태 검사가 healthy 가 될 때까지 대기
             #
             # ⚠️ Traefik 경유 헬스체크 금지 이유:
             #   라우터명이 고정(${ROUTER_NAME})이라 old/new가 같은 LB 풀을 공유한다.
-            #   Traefik 경유로 헬스체크하면 아직 기동 안 된 new 대신 살아있는 old가
-            #   응답해 200을 반환 → new가 준비 안 됐는데도 통과 → old 제거 시 502.
-            #
-            # 해결: docker exec 로 NEW 컨테이너 내부에서 localhost 직접 호출.
-            #   new 가 진짜 기동 완료됐을 때만 통과하므로, old 제거 시점엔 new 가 확실히 살아있다.
+            #   Traefik 경유로 확인하면 new 대신 살아있는 old 가 응답해 통과할 수 있다.
+            #   Docker 상태 검사는 new 안에서 직접 호출하므로 new 가 떴을 때만 통과한다.
             # ============================================================
             MAX_WAIT=$((HEALTH_CHECK_MAX_RETRIES * HEALTH_CHECK_INTERVAL))
-            echo "⏳ 헬스체크 시작 — NEW(${NEW_NAME}) 직접 검증 (최대 ${MAX_WAIT}초, ${HEALTH_CHECK_MAX_RETRIES}회 × ${HEALTH_CHECK_INTERVAL}초)"
+            echo "⏳ 헬스체크 시작 — NEW(${NEW_NAME}) 상태 검사 (최대 ${MAX_WAIT}초, ${HEALTH_CHECK_MAX_RETRIES}회 × ${HEALTH_CHECK_INTERVAL}초)"
 
             RETRY_COUNT=0
             HEALTH_OK=false
@@ -368,20 +408,14 @@ jobs:
                 exit 1
               fi
 
-              if [ "$STATUS" = "running" ]; then
-                # NEW 컨테이너 내부에서 직접 호출 (Traefik LB 우회 → old 가 응답 가로채지 못함)
-                HTTP_CODE=$(echo $PW | sudo -S docker exec "${NEW_NAME}" \
-                  curl -sm 5 -o /dev/null -w "%{http_code}" \
-                  "http://localhost:${INTERNAL_PORT}${HEALTH_CHECK_PATH}" 2>/dev/null || echo "000")
-
-                if echo "$HTTP_CODE" | grep -Eq "^(${HEALTH_CHECK_ACCEPT_CODES})$"; then
-                  echo "✅ 헬스체크 통과 — NEW 직접 응답 (${RETRY_COUNT}/${HEALTH_CHECK_MAX_RETRIES}) HTTP=${HTTP_CODE}"
-                  HEALTH_OK=true
-                  break
-                fi
+              HEALTH=$(echo $PW | sudo -S docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${NEW_NAME}" 2>/dev/null || echo "")
+              if [ "$STATUS" = "running" ] && [ "$HEALTH" = "healthy" ]; then
+                echo "✅ 헬스체크 통과 — healthy (${RETRY_COUNT}/${HEALTH_CHECK_MAX_RETRIES})"
+                HEALTH_OK=true
+                break
               fi
 
-              echo "⏳ 대기 (${RETRY_COUNT}/${HEALTH_CHECK_MAX_RETRIES}) status=${STATUS} http=${HTTP_CODE:-?}"
+              echo "⏳ 대기 (${RETRY_COUNT}/${HEALTH_CHECK_MAX_RETRIES}) status=${STATUS} health=${HEALTH:-?}"
             done
 
             if [ "$HEALTH_OK" = "false" ]; then
@@ -410,16 +444,25 @@ jobs:
             #       (DSM 역방향 프록시의 keep-alive 커넥션이 끊긴 백엔드를 재사용해 증폭)
             #
             # 해결: rm 전에 old를 Traefik 라우팅에서 먼저 빼낸다.
-            #   1) traefik-network 에서 disconnect → Traefik이 즉시 해당 서버를 풀에서 제거
-            #   2) 라우팅 반영 대기 → 더 이상 old 로 트래픽이 가지 않음
-            #   3) in-flight 처리 대기 후 graceful stop → 강제 SIGKILL 회피
+            #   1) old 를 unhealthy 로 만듦 → Traefik 이 새 요청을 보내지 않음, 처리 중 요청은 계속됨
+            #   2) in-flight 처리 대기 후 graceful stop → 강제 SIGKILL 회피
+            #   상태 검사 없이 뜬 old(이 방식 이전 배포)만 네트워크를 끊어 빼낸다.
             # ============================================================
-            if echo $PW | sudo -S docker ps -a --format '{{.Names}}' | grep -Eq "^${OLD_NAME}$"; then
-              echo "🔌 old=${OLD_NAME} 를 Traefik 라우팅에서 제거 (${TRAEFIK_NETWORK} disconnect)"
-              echo $PW | sudo -S docker network disconnect -f "${TRAEFIK_NETWORK}" "${OLD_NAME}" 2>/dev/null || true
+            # healthy 직후 Traefik 이 new 를 대상에 넣을 시간
+            sleep 5
 
-              echo "⏳ Traefik 라우팅 반영 대기 (5초)"
-              sleep 5
+            if echo $PW | sudo -S docker ps -a --format '{{.Names}}' | grep -Eq "^${OLD_NAME}$"; then
+              OLD_HEALTH=$(echo $PW | sudo -S docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{end}}' "${OLD_NAME}" 2>/dev/null || echo "")
+              if [ "$OLD_HEALTH" = "healthy" ]; then
+                echo "🔌 old=${OLD_NAME} 를 unhealthy 로 전환 후 ${DRAIN_WAIT}초 대기 (새 요청 차단)"
+                echo $PW | sudo -S docker exec "${OLD_NAME}" touch "${DRAIN_MARKER}" || echo "⚠️ 전환 표식 실패 (배포는 계속)"
+                sleep ${DRAIN_WAIT}
+              else
+                echo "🔌 old=${OLD_NAME} 를 Traefik 라우팅에서 제거 (${TRAEFIK_NETWORK} disconnect)"
+                echo $PW | sudo -S docker network disconnect -f "${TRAEFIK_NETWORK}" "${OLD_NAME}" 2>/dev/null || true
+                echo "⏳ Traefik 라우팅 반영 대기 (5초)"
+                sleep 5
+              fi
 
               echo "⏱️ in-flight 요청 처리 대기 (${IN_FLIGHT_WAIT}초)"
               sleep ${IN_FLIGHT_WAIT}
@@ -434,3 +477,17 @@ jobs:
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
             echo "✅ 무중단 배포 완료. active=${NEW_NAME}"
             echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+      - name: 배포 중 응답 결과
+        if: always()
+        run: |
+          touch "${RUNNER_TEMP}/probe.stop"
+          sleep 2
+          TOTAL=$(wc -l < "${RUNNER_TEMP}/probe.log")
+          FAILED=$(grep -vc ' 200$' "${RUNNER_TEMP}/probe.log" || true)
+          echo "호출 ${TOTAL}회, 실패 ${FAILED}회"
+          cut -d' ' -f2 "${RUNNER_TEMP}/probe.log" | sort | uniq -c
+          if [ "${FAILED}" != "0" ]; then
+            grep -v ' 200$' "${RUNNER_TEMP}/probe.log" | head -50
+            echo "::warning::배포 중 응답 실패 ${FAILED}회 / ${TOTAL}회"
+          fi
